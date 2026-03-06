@@ -1,0 +1,22 @@
+[Unit]
+Description=SO100 Robot Backend Service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ls
+SupplementaryGroups=dialout video
+WorkingDirectory=/home/ls/workspace/robot_backend
+Environment="PATH=/home/ls/miniconda3/envs/lerobot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PYTHONUNBUFFERED=1"
+ExecStart=/home/ls/miniconda3/envs/lerobot/bin/python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
