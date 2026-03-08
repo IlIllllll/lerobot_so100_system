@@ -4,11 +4,10 @@ Background service for SO100 robot control and camera streaming via REST + WebSo
 
 ## Features
 
-- **Robot Control**: Full SO100 control with inverse kinematics
+- **Robot Control**: SO100 joint control + lerobot-style EE control
   - Joint-space movement
-  - Cartesian (XYZ) movement with IK
-  - Cartesian pose (XYZ + RPY) movement with IK
-  - Relative movement
+  - Cartesian (XYZ) movement with lerobot EE IK
+  - Relative XYZ movement
   - Safe position management
   
 - **Camera Streaming**: Dual camera support
@@ -30,6 +29,23 @@ Background service for SO100 robot control and camera streaming via REST + WebSo
 cd ~/workspace/robot_backend
 source ~/miniconda3/bin/activate lerobot
 pip install -r requirements.txt
+```
+
+### lerobot Source Management
+
+The backend now follows lerobot's built-in EE control approach for SO100 and only controls `x/y/z`.
+
+- Preferred layout: add `lerobot` under `robot_backend/third_party/lerobot`
+- Compatible fallback: existing local checkout at `~/workspace/lerobot`
+- Runtime path resolution order: `third_party/lerobot` -> `vendor/lerobot` -> `~/workspace/lerobot`
+
+Recommended git workflow:
+
+```bash
+cd ~/workspace/robot_backend
+mkdir -p third_party
+git submodule add https://github.com/huggingface/lerobot.git third_party/lerobot
+git submodule update --init --recursive
 ```
 
 ### 2. Start Service
@@ -69,20 +85,6 @@ response = requests.post(
 )
 print(response.json())
 
-# Move to XYZ + RPY pose
-response = requests.post(
-    f"{BASE_URL}/api/robot/move/pose",
-    json={
-        "x": 0.2,
-        "y": 0.0,
-        "z": 0.15,
-        "roll": 0.0,
-        "pitch": 0.0,
-        "yaw": 0.0
-    }
-)
-print(response.json())
-
 # Get camera snapshot
 response = requests.get(f"{BASE_URL}/api/camera/snapshot/usb")
 with open("snapshot.jpg", "wb") as f:
@@ -115,7 +117,7 @@ robotWs.onmessage = (event) => {
 ### pose info 
 safe pose
 ```
-{"joints":{"shoulder_pan":22.98901098901099,"shoulder_lift":-16.21978021978022,"elbow_flex":12.527472527472527,"wrist_flex":1.6703296703296704,"wrist_roll":-179.56043956043956,"gripper":8.16034359341446},"xyz":[0.047057154458440574,-0.15651486553497812,0.08751280175099252],"rpy":[1.5876203558786073,1.1220173876885469,1.9894961425689957]}
+{"joints":{"shoulder_pan":4.395604395604396,"shoulder_lift":-14.76923076923077,"elbow_flex":10.505494505494505,"wrist_flex":81.89010989010988,"wrist_roll":9.89010989010989,"gripper":37.06835799859056},"xyz":[0.007624230872754499,-0.09911760500440311,0.05003514182997636],"rpy":[1.5956365641160255,-0.5230590602711859,-1.3352264557647457]}
 ```
 
 - 向上z轴，向前y，向右x，夹爪向左可开为水平
@@ -136,11 +138,6 @@ curl -X POST http://localhost:8000/api/robot/move/joint \
 curl -X POST http://localhost:8000/api/robot/move/xyz \
   -H "Content-Type: application/json" \
   -d '{"x": -0.04, "y": -0.13, "z": 0.15}'
-
-# Move to XYZ + RPY pose
-curl -X POST http://localhost:8000/api/robot/move/pose \
-  -H "Content-Type: application/json" \
-  -d '{"x": 0.047, "y": -0.1156, "z": 0.1, "roll": 1.587, "pitch": 1.122, "yaw": 1.989}'
 
 # Disable torque so the arm can be moved by hand
 curl -X POST http://localhost:8000/api/robot/torque \
@@ -208,15 +205,14 @@ PORT=8000
 DEBUG=false
 
 # Robot
+LEROBOT_REPO_PATH=/home/ls/workspace/lerobot
 ROBOT_PORT=/dev/ttyACM0
 ROBOT_URDF=/home/ls/workspace/lerobot-so100/urdf/SO100/so100.urdf
-SAFE_POSITION_FILE=/home/ls/workspace/lerobot-so100/safe_position.json
+SAFE_POSITION_FILE=/home/ls/workspace/robot_backend/safe_position.json
 CALIBRATION_DIR=/home/ls/.cache/lerobot/calibration/robot_backend
 ROBOT_END_EFFECTOR_FRAME=jaw
 IK_POSITION_WEIGHT=1.0
-IK_ORIENTATION_WEIGHT=0.5
 IK_POSITION_TOLERANCE=0.01
-IK_ORIENTATION_TOLERANCE=0.1
 
 # Camera
 USB_CAMERA_ID=0
@@ -269,8 +265,9 @@ Then edit `.env` manually using the example values shown in the `Configuration` 
 At minimum, check these values:
 
 - `ROBOT_PORT`: usually `/dev/ttyACM0`
+- `LEROBOT_REPO_PATH`: local lerobot source checkout, usually `~/workspace/lerobot`
 - `ROBOT_URDF`: absolute path to the robot URDF
-- `SAFE_POSITION_FILE`: safe position persistence file
+- `SAFE_POSITION_FILE`: safe position persistence file, recommended inside this repo
 - `CALIBRATION_DIR`: calibration cache directory
 - `USB_CAMERA_ID`: USB camera index
 
@@ -402,9 +399,8 @@ If both commands succeed, the auto-start deployment is complete.
 | GET | `/api/robot/position` | Get current position (joints + XYZ + RPY) |
 | POST | `/api/robot/move/joint` | Move single joint |
 | POST | `/api/robot/move/joints` | Move multiple joints |
-| POST | `/api/robot/move/xyz` | Move to XYZ position (IK) |
-| POST | `/api/robot/move/pose` | Move to XYZ + RPY pose (IK) |
-| POST | `/api/robot/move/relative` | Move relative to current position and optional orientation |
+| POST | `/api/robot/move/xyz` | Move to XYZ position (lerobot EE IK, no orientation control) |
+| POST | `/api/robot/move/relative` | Move relative to current XYZ position |
 | POST | `/api/robot/torque` | Enable/disable motor torque |
 | GET | `/api/robot/safe_position` | Get saved safe position |
 | POST | `/api/robot/safe_position/record` | Record current as safe |
@@ -440,11 +436,13 @@ robot_backend/
 │   │   └── websocket.py     # WebSocket handlers
 │   ├── modules/
 │   │   ├── robot_controller.py  # SO100 device/session wrapper
-│   │   ├── robot_kinematics.py  # FK/IK and pose helpers
+│   │   ├── robot_kinematics.py  # lerobot-based FK/IK helpers
 │   │   └── camera_manager.py    # Camera wrapper
 │   └── utils/
+│       ├── lerobot_paths.py
 │       └── logger.py
 ├── tests/
+├── third_party/            # optional git submodules, including lerobot
 ├── logs/
 ├── requirements.txt
 ├── robot_backend.service
@@ -470,10 +468,10 @@ sudo chmod 666 /dev/ttyACM0
 ### Robot not responding
 
 ```bash
-# Test connection manually
-cd ~/workspace/lerobot-so100
+# Test the lerobot checkout manually
+cd ~/workspace/lerobot
 source ~/miniconda3/bin/activate lerobot
-python src/test_connection.py
+python -c "from lerobot.robots.so_follower import SO100FollowerConfig; print('lerobot import ok')"
 ```
 
 ### Camera not working
@@ -493,17 +491,17 @@ lsusb | grep Orbbec
 - `src/main.py`: service startup, controller injection, FastAPI wiring
 - `src/api/robot.py`: robot REST routes and request models
 - `src/api/websocket.py`: real-time robot and camera streams
-- `src/modules/robot_controller.py`: thread-safe SO100 connection and action dispatch
-- `src/modules/robot_kinematics.py`: FK/IK utilities, RPY conversion, pose solving
-- `src/config.py`: hardware paths, pose IK parameters, stream settings
+- `src/modules/robot_controller.py`: thread-safe SO100 connection and XYZ-only EE dispatch
+- `src/modules/robot_kinematics.py`: lerobot-based FK/IK utilities for XYZ-only EE control
+- `src/utils/lerobot_paths.py`: resolve lerobot source from submodule or local checkout
+- `src/config.py`: hardware paths and XYZ IK parameters
 - `calibrate_robot.py`: one-time calibration entrypoint
 
-### Pose API notes
+### EE Control Notes
 
-- `roll`, `pitch`, `yaw` are expressed in radians.
 - `GET /api/robot/position` now returns `joints`, `xyz`, `rpy`, and `pose`.
-- `POST /api/robot/move/xyz` remains available for existing callers.
-- `POST /api/robot/move/pose` is the preferred endpoint for full end-effector pose control.
+- `POST /api/robot/move/xyz` is the primary end-effector API.
+- SO100 is treated as a 5-axis arm for IK; orientation is observed but not commanded.
 
 ### Run in development mode
 

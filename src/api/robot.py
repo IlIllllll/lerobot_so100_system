@@ -36,26 +36,11 @@ class XYZMoveRequest(BaseModel):
     z: float = Field(..., description="Z position in meters")
     gripper: Optional[float] = Field(None, description="Gripper position 0-100%")
 
-
-class PoseMoveRequest(BaseModel):
-    """Cartesian pose movement request"""
-    x: float = Field(..., description="X position in meters")
-    y: float = Field(..., description="Y position in meters")
-    z: float = Field(..., description="Z position in meters")
-    roll: float = Field(..., description="Roll in radians")
-    pitch: float = Field(..., description="Pitch in radians")
-    yaw: float = Field(..., description="Yaw in radians")
-    gripper: Optional[float] = Field(None, description="Gripper position 0-100%")
-
-
 class RelativeMoveRequest(BaseModel):
     """Relative movement request"""
     dx: float = Field(0.0, description="X offset in meters")
     dy: float = Field(0.0, description="Y offset in meters")
     dz: float = Field(0.0, description="Z offset in meters")
-    droll: float = Field(0.0, description="Roll offset in radians")
-    dpitch: float = Field(0.0, description="Pitch offset in radians")
-    dyaw: float = Field(0.0, description="Yaw offset in radians")
 
 
 class TorqueRequest(BaseModel):
@@ -199,41 +184,9 @@ async def move_xyz(request: XYZMoveRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/move/pose")
-async def move_pose(request: PoseMoveRequest):
-    """Move end-effector to XYZ + RPY pose using IK"""
-    if not robot_controller:
-        raise HTTPException(status_code=503, detail="Robot controller not initialized")
-
-    if not robot_controller.is_connected():
-        raise HTTPException(status_code=503, detail="Robot not connected")
-
-    try:
-        success, ik_error = robot_controller.move_pose(
-            request.x,
-            request.y,
-            request.z,
-            request.roll,
-            request.pitch,
-            request.yaw,
-            request.gripper,
-        )
-        return {
-            "success": success,
-            "message": (
-                f"Moved to pose [{request.x:.3f}, {request.y:.3f}, {request.z:.3f}] "
-                f"rpy=[{request.roll:.3f}, {request.pitch:.3f}, {request.yaw:.3f}]"
-            ),
-            "ik_error": ik_error,
-        }
-    except Exception as e:
-        logger.error(f"Error moving pose: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @router.post("/move/relative")
 async def move_relative(request: RelativeMoveRequest):
-    """Move relative to current position"""
+    """Move relative to current XYZ position"""
     if not robot_controller:
         raise HTTPException(status_code=503, detail="Robot controller not initialized")
     
@@ -245,16 +198,10 @@ async def move_relative(request: RelativeMoveRequest):
             request.dx,
             request.dy,
             request.dz,
-            request.droll,
-            request.dpitch,
-            request.dyaw,
         )
         return {
             "success": success,
-            "message": (
-                f"Moved by xyz=[{request.dx:.3f}, {request.dy:.3f}, {request.dz:.3f}] "
-                f"rpy=[{request.droll:.3f}, {request.dpitch:.3f}, {request.dyaw:.3f}]"
-            ),
+            "message": f"Moved by xyz=[{request.dx:.3f}, {request.dy:.3f}, {request.dz:.3f}]",
             "ik_error": ik_error
         }
     except Exception as e:

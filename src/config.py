@@ -4,6 +4,8 @@ Configuration settings for robot_backend service
 from pydantic_settings import BaseSettings
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 
 class Settings(BaseSettings):
     """Application settings"""
@@ -15,14 +17,13 @@ class Settings(BaseSettings):
     
     # Robot
     robot_port: str = "/dev/ttyACM0"
+    lerobot_repo_path: str = str(PROJECT_ROOT / "third_party" / "lerobot")
     robot_urdf: str = str(Path.home() / "workspace/lerobot-so100/urdf/SO100/so100.urdf")
-    safe_position_file: str = str(Path.home() / "workspace/lerobot-so100/safe_position.json")
+    safe_position_file: str = str(PROJECT_ROOT / "safe_position.json")
     calibration_dir: str = str(Path.home() / ".cache/lerobot/calibration/robot_backend")
     robot_end_effector_frame: str = "jaw"
     ik_position_weight: float = 1.0
-    ik_orientation_weight: float = 0.5
     ik_position_tolerance: float = 0.01
-    ik_orientation_tolerance: float = 0.1
     
     # Camera
     usb_camera_id: int = 0

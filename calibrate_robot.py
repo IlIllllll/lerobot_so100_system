@@ -3,15 +3,14 @@
 Calibrate SO100 robot for robot_backend service
 Run this once before starting the service
 """
-import sys
 from pathlib import Path
 
-# Add lerobot-so100 to path
-sys.path.insert(0, str(Path.home() / "workspace/lerobot-so100/src"))
-
-from lerobot.robots.so_follower import SO100Follower, SO100FollowerConfig
+from src.utils.lerobot_paths import ensure_lerobot_on_path
 
 def main():
+    ensure_lerobot_on_path()
+    from lerobot.robots.so_follower import SO100Follower, SO100FollowerConfig
+
     print("=" * 60)
     print("SO100 Robot Calibration for robot_backend")
     print("=" * 60)

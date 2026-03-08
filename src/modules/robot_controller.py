@@ -2,37 +2,31 @@
 Robot controller module - wraps SO100 IK control
 Thread-safe access to SO100 arm
 """
-import sys
 import threading
 import json
 from pathlib import Path
-from typing import Dict, Optional, Tuple
-
-# Add lerobot-so100 to path
-sys.path.insert(0, str(Path.home() / "workspace/lerobot-so100/src"))
-
-from lerobot.robots.so_follower import SO100Follower, SO100FollowerConfig
+from typing import Any, Dict, Optional, Tuple
 
 from ..utils.logger import setup_logger
+from ..utils.lerobot_paths import ensure_lerobot_on_path
 from .robot_kinematics import RobotKinematics
 
 logger = setup_logger("robot_controller")
 
 
 class RobotController:
-    """Thread-safe SO100 robot controller with IK support"""
+    """Thread-safe SO100 robot controller with XYZ-only EE control."""
     
     def __init__(
         self,
         port: str = "/dev/ttyACM0",
+        lerobot_repo_path: Optional[str] = None,
         urdf_path: Optional[str] = None,
         calibration_dir: Optional[str] = None,
         safe_position_file: Optional[str] = None,
-        end_effector_frame: str = "gripper",
+        end_effector_frame: str = "jaw",
         ik_position_weight: float = 1.0,
-        ik_orientation_weight: float = 0.5,
         ik_position_tolerance: float = 0.01,
-        ik_orientation_tolerance: float = 0.1,
     ):
         """
         Initialize robot controller
@@ -44,17 +38,16 @@ class RobotController:
             safe_position_file: Path to safe position JSON
         """
         self.port = port
+        self.lerobot_repo_path = lerobot_repo_path
         self.urdf_path = urdf_path
         self.calibration_dir = calibration_dir
         self.safe_position_file = safe_position_file
         self.end_effector_frame = end_effector_frame
         self.ik_position_weight = ik_position_weight
-        self.ik_orientation_weight = ik_orientation_weight
         self.ik_position_tolerance = ik_position_tolerance
-        self.ik_orientation_tolerance = ik_orientation_tolerance
         
         self._lock = threading.Lock()
-        self._robot: Optional[SO100Follower] = None
+        self._robot: Optional[Any] = None
         self._kinematics: Optional[RobotKinematics] = None
         self._connected = False
         self._last_position = None
@@ -74,6 +67,9 @@ class RobotController:
                 return True
             
             try:
+                ensure_lerobot_on_path(self.lerobot_repo_path)
+                from lerobot.robots.so_follower import SO100Follower, SO100FollowerConfig
+
                 # Setup calibration directory
                 calib_dir = self.calibration_dir
                 if calib_dir:
@@ -102,7 +98,7 @@ class RobotController:
                             urdf_path=self.urdf_path,
                             end_effector_frame=self.end_effector_frame,
                             position_weight=self.ik_position_weight,
-                            orientation_weight=self.ik_orientation_weight,
+                            lerobot_repo_path=self.lerobot_repo_path,
                         )
                         logger.info(f"Kinematics initialized with URDF: {self.urdf_path}")
                     except Exception as exc:
@@ -220,13 +216,10 @@ class RobotController:
                 raise RuntimeError("Kinematics not available")
             
             try:
-                success, errors = self._move_with_pose_target(
+                success, errors = self._move_with_xyz_target(
                     x=x,
                     y=y,
                     z=z,
-                    roll=None,
-                    pitch=None,
-                    yaw=None,
                     gripper=gripper,
                 )
                 logger.info(
@@ -239,81 +232,13 @@ class RobotController:
                 logger.error(f"Failed to move XYZ: {e}")
                 raise
 
-    def move_pose(
-        self,
-        x: float,
-        y: float,
-        z: float,
-        roll: float,
-        pitch: float,
-        yaw: float,
-        gripper: Optional[float] = None,
-    ) -> Tuple[bool, Dict[str, Optional[float]]]:
-        """
-        Move end-effector to XYZ + RPY pose using IK.
-
-        Roll, pitch, yaw are expressed in radians.
-        """
-        with self._lock:
-            if not self._connected or not self._robot:
-                raise RuntimeError("Robot not connected")
-
-            if not self._kinematics:
-                raise RuntimeError("Kinematics not available")
-
-            try:
-                success, errors = self._move_with_pose_target(
-                    x=x,
-                    y=y,
-                    z=z,
-                    roll=roll,
-                    pitch=pitch,
-                    yaw=yaw,
-                    gripper=gripper,
-                )
-
-                if errors["position"] > self.ik_position_tolerance:
-                    logger.warning(
-                        "Position IK error %.4fm exceeded tolerance %.4fm",
-                        errors["position"],
-                        self.ik_position_tolerance,
-                    )
-                if (
-                    errors["orientation"] is not None
-                    and errors["orientation"] > self.ik_orientation_tolerance
-                ):
-                    logger.warning(
-                        "Orientation IK error %.4frad exceeded tolerance %.4frad",
-                        errors["orientation"],
-                        self.ik_orientation_tolerance,
-                    )
-
-                logger.info(
-                    "Moved to pose xyz=[%.3f, %.3f, %.3f] rpy=[%.3f, %.3f, %.3f], "
-                    "errors=%s",
-                    x,
-                    y,
-                    z,
-                    roll,
-                    pitch,
-                    yaw,
-                    errors,
-                )
-                return success, errors
-            except Exception as e:
-                logger.error(f"Failed to move pose: {e}")
-                raise
-    
     def move_relative(
         self,
         dx: float = 0,
         dy: float = 0,
         dz: float = 0,
-        droll: float = 0,
-        dpitch: float = 0,
-        dyaw: float = 0,
     ) -> Tuple[bool, Dict[str, Optional[float]]]:
-        """Move relative to current position"""
+        """Move relative to the current XYZ position."""
         position = self.get_position()
         if not position["xyz"]:
             raise RuntimeError("Cannot get current XYZ position")
@@ -323,23 +248,8 @@ class RobotController:
         target_y = current_xyz[1] + dy
         target_z = current_xyz[2] + dz
 
-        has_orientation_delta = any(abs(delta) > 1e-9 for delta in (droll, dpitch, dyaw))
-        if has_orientation_delta:
-            if not position["rpy"]:
-                raise RuntimeError("Cannot get current RPY orientation")
-
-            current_rpy = position["rpy"]
-            return self.move_pose(
-                target_x,
-                target_y,
-                target_z,
-                current_rpy[0] + droll,
-                current_rpy[1] + dpitch,
-                current_rpy[2] + dyaw,
-            )
-
         success, position_error = self.move_xyz(target_x, target_y, target_z)
-        return success, {"position": position_error, "orientation": None}
+        return success, {"position": position_error}
     
     def set_torque(self, enabled: bool) -> bool:
         """Enable or disable motor torque"""
@@ -457,26 +367,17 @@ class RobotController:
         self._last_position = result
         return result
 
-    def _move_with_pose_target(
+    def _move_with_xyz_target(
         self,
         x: float,
         y: float,
         z: float,
-        roll: Optional[float],
-        pitch: Optional[float],
-        yaw: Optional[float],
         gripper: Optional[float] = None,
     ) -> Tuple[bool, Dict[str, Optional[float]]]:
-        """Solve IK, send action, and return error metrics."""
+        """Solve XYZ IK, send action, and return error metrics."""
         current = self._robot.get_observation()
         current_joints = self._extract_joints(current)
-        target_rpy = None if None in (roll, pitch, yaw) else [roll, pitch, yaw]
-
-        ik_result = self._kinematics.solve_pose_ik(
-            current_joints=current_joints,
-            xyz=[x, y, z],
-            rpy=target_rpy,
-        )
+        ik_result = self._kinematics.solve_xyz_ik(current_joints=current_joints, xyz=[x, y, z])
 
         action = {
             **{
@@ -489,4 +390,10 @@ class RobotController:
         }
 
         self._robot.send_action(action)
+        if ik_result["errors"]["position"] > self.ik_position_tolerance:
+            logger.warning(
+                "Position IK error %.4fm exceeded tolerance %.4fm",
+                ik_result["errors"]["position"],
+                self.ik_position_tolerance,
+            )
         return True, ik_result["errors"]

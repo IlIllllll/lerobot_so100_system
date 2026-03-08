@@ -36,14 +36,13 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing robot controller...")
     robot_ctrl = RobotController(
         port=settings.robot_port,
+        lerobot_repo_path=settings.lerobot_repo_path,
         urdf_path=settings.robot_urdf,
         calibration_dir=settings.calibration_dir,
         safe_position_file=settings.safe_position_file,
         end_effector_frame=settings.robot_end_effector_frame,
         ik_position_weight=settings.ik_position_weight,
-        ik_orientation_weight=settings.ik_orientation_weight,
         ik_position_tolerance=settings.ik_position_tolerance,
-        ik_orientation_tolerance=settings.ik_orientation_tolerance,
     )
     
     # Connect to robot
@@ -190,9 +189,6 @@ async def root():
                 <span class="method post">POST</span> /api/robot/move/xyz
             </div>
             <div class="endpoint">
-                <span class="method post">POST</span> /api/robot/move/pose
-            </div>
-            <div class="endpoint">
                 <span class="method post">POST</span> /api/robot/move/relative
             </div>
             
@@ -225,11 +221,6 @@ curl -X POST http://localhost:8000/api/robot/move/xyz \\
   -H "Content-Type: application/json" \\
   -d '{"x": 0.2, "y": 0.0, "z": 0.15}'
 
-# Move to XYZ + RPY pose
-curl -X POST http://localhost:8000/api/robot/move/pose \\
-  -H "Content-Type: application/json" \\
-  -d '{"x": 0.2, "y": 0.0, "z": 0.15, "roll": 0.0, "pitch": 0.0, "yaw": 0.0}'
-
 # Get camera snapshot
 curl http://localhost:8000/api/camera/snapshot/usb -o snapshot.jpg
             </pre>
@@ -242,7 +233,7 @@ curl http://localhost:8000/api/camera/snapshot/usb -o snapshot.jpg
 
 @app.get("/viewer", response_class=HTMLResponse)
 async def camera_viewer():
-    """Simple web viewer for live camera preview and pose control."""
+    """Simple web viewer for live camera preview and XYZ control."""
     html_content = """
     <!DOCTYPE html>
     <html>
@@ -443,7 +434,7 @@ async def camera_viewer():
     <body>
         <div class="container">
             <h1>Robot Camera Viewer</h1>
-            <div class="subtitle">Select a camera source for live preview, and send `move/pose` commands while monitoring the live video.</div>
+            <div class="subtitle">Select a camera source for live preview, and send `move/xyz` commands while monitoring the live video.</div>
 
             <div class="toolbar">
                 <label for="camera-select">Camera Source</label>
@@ -477,8 +468,8 @@ async def camera_viewer():
 
                 <div class="stack">
                     <div class="panel">
-                        <h2>Move Pose</h2>
-                        <div class="meta">Pose values use meters and radians, matching `POST /api/robot/move/pose`.</div>
+                        <h2>Move XYZ</h2>
+                        <div class="meta">Only XYZ is controlled, matching lerobot's EE control demo for 5-axis SO100.</div>
 
                         <form id="pose-form">
                             <div class="form-grid">
@@ -498,28 +489,16 @@ async def camera_viewer():
                                     <label for="pose-gripper">Gripper (0-100, optional)</label>
                                     <input id="pose-gripper" name="gripper" type="number" step="1" min="0" max="100" />
                                 </div>
-                                <div class="field">
-                                    <label for="pose-roll">Roll (rad)</label>
-                                    <input id="pose-roll" name="roll" type="number" step="0.001" required />
-                                </div>
-                                <div class="field">
-                                    <label for="pose-pitch">Pitch (rad)</label>
-                                    <input id="pose-pitch" name="pitch" type="number" step="0.001" required />
-                                </div>
-                                <div class="field full">
-                                    <label for="pose-yaw">Yaw (rad)</label>
-                                    <input id="pose-yaw" name="yaw" type="number" step="0.001" required />
-                                </div>
                             </div>
 
                             <div class="button-row">
-                                <button id="sync-pose-btn" type="button">同步当前姿态</button>
-                                <button id="send-pose-btn" class="primary" type="submit">发送 Move Pose</button>
+                                <button id="sync-pose-btn" type="button">同步当前 XYZ</button>
+                                <button id="send-pose-btn" class="primary" type="submit">发送 Move XYZ</button>
                             </div>
 
                             <label class="checkbox-row" for="auto-sync-toggle">
                                 <input id="auto-sync-toggle" type="checkbox" />
-                                <span>自动把当前姿态同步到输入框</span>
+                                <span>自动把当前 XYZ 同步到输入框</span>
                             </label>
                         </form>
 
@@ -528,7 +507,7 @@ async def camera_viewer():
 
                     <div class="panel">
                         <h2>Move Joint</h2>
-                        <div class="meta">Joint values use degrees. `gripper` is synchronized and submitted as an integer.</div>
+                        <div class="meta">Joint values use degrees. `gripper` is synchronized and submitted as an integer. Safe restore also uses joint-angle control.</div>
 
                         <form id="joint-form">
                             <div class="form-grid">
@@ -561,6 +540,7 @@ async def camera_viewer():
                             <div class="button-row">
                                 <button id="sync-joint-btn" type="button">同步当前关节角</button>
                                 <button id="send-joint-btn" class="primary" type="submit">发送 Move Joint</button>
+                                <button id="restore-safe-btn" type="button">一键恢复安全位置</button>
                             </div>
 
                             <label class="checkbox-row" for="auto-sync-joint-toggle">
@@ -587,7 +567,7 @@ async def camera_viewer():
             </div>
 
             <div class="hint">
-                Video streams are rendered from camera WebSockets. Robot state uses `/ws/robot/state`, and commands are sent to `POST /api/robot/move/pose` and `POST /api/robot/move/joint`.
+                Video streams are rendered from camera WebSockets. Robot state uses `/ws/robot/state`, and commands are sent to `POST /api/robot/move/xyz` and `POST /api/robot/move/joint`.
             </div>
         </div>
 
@@ -620,6 +600,7 @@ async def camera_viewer():
             const jointForm = document.getElementById("joint-form");
             const syncJointBtn = document.getElementById("sync-joint-btn");
             const sendJointBtn = document.getElementById("send-joint-btn");
+            const restoreSafeBtn = document.getElementById("restore-safe-btn");
             const autoSyncJointToggle = document.getElementById("auto-sync-joint-toggle");
             const robotMeta = document.getElementById("robot-meta");
             const poseReadout = document.getElementById("pose-readout");
@@ -631,9 +612,6 @@ async def camera_viewer():
                 x: document.getElementById("pose-x"),
                 y: document.getElementById("pose-y"),
                 z: document.getElementById("pose-z"),
-                roll: document.getElementById("pose-roll"),
-                pitch: document.getElementById("pose-pitch"),
-                yaw: document.getElementById("pose-yaw"),
                 gripper: document.getElementById("pose-gripper")
             };
             const jointInputs = {
@@ -727,9 +705,6 @@ async def camera_viewer():
                 poseInputs.x.value = formatInputNumber(position.xyz[0]);
                 poseInputs.y.value = formatInputNumber(position.xyz[1]);
                 poseInputs.z.value = formatInputNumber(position.xyz[2]);
-                poseInputs.roll.value = formatInputNumber(position.rpy[0]);
-                poseInputs.pitch.value = formatInputNumber(position.rpy[1]);
-                poseInputs.yaw.value = formatInputNumber(position.rpy[2]);
 
                 const gripper = position.joints && typeof position.joints.gripper === "number"
                     ? position.joints.gripper
@@ -855,11 +830,11 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
             }
 
             async function syncCurrentPose() {
-                setCommandStatus("正在同步当前姿态...");
+                setCommandStatus("正在同步当前 XYZ...");
                 try {
                     const payload = await fetchCurrentRobotPosition();
                     applyRobotPose(payload, { syncPoseInputs: true });
-                    setCommandStatus("已同步当前姿态到输入框。", "success");
+                    setCommandStatus("已同步当前 XYZ 到输入框。", "success");
                 } catch (error) {
                     setCommandStatus(`同步失败：${error.message}`, "error");
                 }
@@ -882,10 +857,7 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
                 const payload = {
                     x: Number(poseInputs.x.value),
                     y: Number(poseInputs.y.value),
-                    z: Number(poseInputs.z.value),
-                    roll: Number(poseInputs.roll.value),
-                    pitch: Number(poseInputs.pitch.value),
-                    yaw: Number(poseInputs.yaw.value)
+                    z: Number(poseInputs.z.value)
                 };
 
                 const gripperText = poseInputs.gripper.value.trim();
@@ -901,10 +873,10 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
                 }
 
                 sendPoseBtn.disabled = true;
-                setCommandStatus("正在发送 move/pose 命令...");
+                setCommandStatus("正在发送 move/xyz 命令...");
 
                 try {
-                    const response = await fetch("/api/robot/move/pose", {
+                    const response = await fetch("/api/robot/move/xyz", {
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json"
@@ -981,6 +953,34 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
                     setJointCommandStatus(`发送失败：${error.message}`, "error");
                 } finally {
                     sendJointBtn.disabled = false;
+                }
+            }
+
+            async function restoreSafePosition() {
+                restoreSafeBtn.disabled = true;
+                setJointCommandStatus("正在恢复安全位置...");
+
+                try {
+                    const response = await fetch("/api/robot/safe_position/restore", {
+                        method: "POST"
+                    });
+
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        throw new Error(result.detail || `HTTP ${response.status}`);
+                    }
+
+                    setJointCommandStatus(
+                        `${result.message || "已恢复安全位置。"}（按保存的关节角执行）`,
+                        result.success ? "success" : "error"
+                    );
+                    setTimeout(() => {
+                        syncCurrentJoints();
+                    }, 300);
+                } catch (error) {
+                    setJointCommandStatus(`恢复失败：${error.message}`, "error");
+                } finally {
+                    restoreSafeBtn.disabled = false;
                 }
             }
 
@@ -1162,6 +1162,7 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
             poseForm.addEventListener("submit", sendMovePose);
             syncJointBtn.addEventListener("click", syncCurrentJoints);
             jointForm.addEventListener("submit", sendMoveJoint);
+            restoreSafeBtn.addEventListener("click", restoreSafePosition);
             window.addEventListener("beforeunload", () => {
                 closeCameraSockets();
                 closeRobotSocket();
