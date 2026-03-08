@@ -2,20 +2,31 @@
 Robot controller module - wraps SO100 IK control
 Thread-safe access to SO100 arm
 """
-import threading
 import json
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
 
 from ..utils.logger import setup_logger
 from ..utils.lerobot_paths import ensure_lerobot_on_path
 from .robot_kinematics import RobotKinematics
 
-logger = setup_logger("robot_controller")
+logger = setup_logger("robot_controller", log_dir="logs")
 
 
 class RobotController:
     """Thread-safe SO100 robot controller with XYZ-only EE control."""
+    xyz_goal_tolerance = 0.002
+    xyz_stall_tolerance = 0.006
+    xyz_progress_epsilon = 5e-4
+    xyz_stall_limit = 3
+    xyz_segment_step = 0.015
+    xyz_min_segment_step = 0.004
+    xyz_max_segment_attempts = 30
+    xyz_settle_time_s = 0.1
     
     def __init__(
         self,
@@ -380,36 +391,113 @@ class RobotController:
         z: float,
         gripper: Optional[float] = None,
     ) -> Tuple[bool, Dict[str, Optional[float]]]:
-        """Solve XYZ IK, send action, and return error metrics."""
-        current = self._robot.get_observation()
-        current_joints = self._extract_joints(current)
-        ik_result = self._kinematics.solve_xyz_ik(current_joints=current_joints, xyz=[x, y, z])
+        """Move toward the XYZ goal in small Cartesian segments."""
+        target_xyz = np.asarray([x, y, z], dtype=float)
+        segment_step = self.xyz_segment_step
+        last_error = None
+        stall_count = 0
 
-        if not ik_result["success"]:
-            logger.warning(
-                "IK solve failed for target [%.3f, %.3f, %.3f], best position error: %.4fm",
-                x,
-                y,
-                z,
-                ik_result["errors"]["position"],
+        for attempt_idx in range(1, self.xyz_max_segment_attempts + 1):
+            current = self._robot.get_observation()
+            current_joints = self._extract_joints(current)
+            current_pose = self._kinematics.forward_kinematics(current_joints)
+            current_xyz = np.asarray(current_pose["xyz"], dtype=float)
+
+            remaining = target_xyz - current_xyz
+            remaining_norm = float(np.linalg.norm(remaining))
+
+            if remaining_norm <= self.xyz_goal_tolerance:
+                logger.info(
+                    "XYZ move reached goal after %d segments: target=%s current=%s error=%.4fm",
+                    attempt_idx - 1,
+                    np.round(target_xyz, 4).tolist(),
+                    np.round(current_xyz, 4).tolist(),
+                    remaining_norm,
+                )
+                return True, {"position": remaining_norm}
+
+            if last_error is not None:
+                progress = last_error - remaining_norm
+                if progress < self.xyz_progress_epsilon:
+                    stall_count += 1
+                else:
+                    stall_count = 0
+
+                if (
+                    stall_count >= self.xyz_stall_limit
+                    and remaining_norm <= self.xyz_stall_tolerance
+                ):
+                    logger.info(
+                        "XYZ move accepted after stalled fine correction: target=%s current=%s error=%.4fm stall_count=%d",
+                        np.round(target_xyz, 4).tolist(),
+                        np.round(current_xyz, 4).tolist(),
+                        remaining_norm,
+                        stall_count,
+                    )
+                    return True, {"position": remaining_norm}
+            else:
+                stall_count = 0
+
+            direction = remaining / remaining_norm
+            segment_distance = min(remaining_norm, segment_step)
+            segment_target = current_xyz + direction * segment_distance
+
+            logger.info(
+                "XYZ move segment %d/%d: current=%s segment_target=%s final_target=%s remaining=%.4fm step=%.4fm",
+                attempt_idx,
+                self.xyz_max_segment_attempts,
+                np.round(current_xyz, 4).tolist(),
+                np.round(segment_target, 4).tolist(),
+                np.round(target_xyz, 4).tolist(),
+                remaining_norm,
+                segment_distance,
             )
-            return False, ik_result["errors"]
 
-        action = {
-            **{
-                f"{joint}.pos": angle
-                for joint, angle in ik_result["arm_joints"].items()
-            },
-            "gripper.pos": float(
-                gripper if gripper is not None else current_joints["gripper"]
-            ),
-        }
+            last_error = remaining_norm
 
-        self._robot.send_action(action)
-        if ik_result["errors"]["position"] > self.ik_position_tolerance:
-            logger.warning(
-                "Position IK error %.4fm exceeded tolerance %.4fm",
-                ik_result["errors"]["position"],
-                self.ik_position_tolerance,
+            ik_result = self._kinematics.solve_xyz_ik(
+                current_joints=current_joints,
+                xyz=segment_target.tolist(),
             )
-        return True, ik_result["errors"]
+
+            if not ik_result["success"]:
+                if segment_step <= self.xyz_min_segment_step:
+                    logger.warning(
+                        "IK segment failed at minimum step %.4fm for final target %s; remaining=%.4fm best_error=%.4fm",
+                        segment_step,
+                        np.round(target_xyz, 4).tolist(),
+                        remaining_norm,
+                        ik_result["errors"]["position"],
+                    )
+                    return False, {"position": remaining_norm}
+
+                new_segment_step = max(segment_step / 2.0, self.xyz_min_segment_step)
+                logger.warning(
+                    "IK segment failed; shrinking Cartesian step from %.4fm to %.4fm for target %s",
+                    segment_step,
+                    new_segment_step,
+                    np.round(target_xyz, 4).tolist(),
+                )
+                segment_step = new_segment_step
+                continue
+
+            action = {
+                **{
+                    f"{joint}.pos": angle
+                    for joint, angle in ik_result["arm_joints"].items()
+                },
+                "gripper.pos": float(
+                    gripper if gripper is not None else current_joints["gripper"]
+                ),
+            }
+
+            self._robot.send_action(action)
+            time.sleep(self.xyz_settle_time_s)
+            segment_step = min(self.xyz_segment_step, max(segment_distance, segment_step * 1.5))
+
+        logger.warning(
+            "XYZ move exceeded max segments for target %s; last_error=%.4fm",
+            np.round(target_xyz, 4).tolist(),
+            last_error if last_error is not None else -1.0,
+        )
+        return False, {"position": last_error}

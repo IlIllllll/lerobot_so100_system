@@ -1,25 +1,25 @@
 """
 Robot kinematics helpers for SO100 XYZ-only EE control.
 """
-import logging
 from pathlib import Path
 from typing import Dict, Sequence
 
 import numpy as np
 
 from ..utils.lerobot_paths import ensure_lerobot_on_path
+from ..utils.logger import setup_logger
 
-logger = logging.getLogger("robot_kinematics")
+logger = setup_logger("robot_kinematics", log_dir="logs")
 
 
 class RobotKinematics:
     """FK/IK utilities built around lerobot's EE control kinematics."""
 
     default_end_effector_frame = "jaw"
-    ik_iteration_limit = 10
-    ik_search_limit = 2
-    ik_position_tolerance = 1e-3
-    ik_damping = 1e-2
+    ik_iteration_limit = 40
+    ik_search_limit = 4
+    ik_position_tolerance = 5e-4
+    ik_damping = 1e-5
     ik_jacobian_delta_deg = 0.5
     ik_max_step_deg = np.rad2deg(0.1)
     ik_restart_std_deg = 8.0
