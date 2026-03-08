@@ -176,7 +176,11 @@ async def move_xyz(request: XYZMoveRequest):
         )
         return {
             "success": success,
-            "message": f"Moved to [{request.x:.3f}, {request.y:.3f}, {request.z:.3f}]",
+            "message": (
+                f"Moved to [{request.x:.3f}, {request.y:.3f}, {request.z:.3f}]"
+                if success
+                else f"IK solve failed for [{request.x:.3f}, {request.y:.3f}, {request.z:.3f}]"
+            ),
             "ik_error": ik_error
         }
     except Exception as e:
@@ -201,7 +205,11 @@ async def move_relative(request: RelativeMoveRequest):
         )
         return {
             "success": success,
-            "message": f"Moved by xyz=[{request.dx:.3f}, {request.dy:.3f}, {request.dz:.3f}]",
+            "message": (
+                f"Moved by xyz=[{request.dx:.3f}, {request.dy:.3f}, {request.dz:.3f}]"
+                if success
+                else f"IK solve failed for relative move [{request.dx:.3f}, {request.dy:.3f}, {request.dz:.3f}]"
+            ),
             "ik_error": ik_error
         }
     except Exception as e:

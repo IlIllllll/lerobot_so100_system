@@ -222,10 +222,16 @@ class RobotController:
                     z=z,
                     gripper=gripper,
                 )
-                logger.info(
-                    f"Moved to XYZ: [{x:.3f}, {y:.3f}, {z:.3f}], "
-                    f"error: {errors['position']:.4f}m"
-                )
+                if success:
+                    logger.info(
+                        f"Moved to XYZ: [{x:.3f}, {y:.3f}, {z:.3f}], "
+                        f"error: {errors['position']:.4f}m"
+                    )
+                else:
+                    logger.warning(
+                        f"Move to XYZ failed: [{x:.3f}, {y:.3f}, {z:.3f}], "
+                        f"error: {errors['position']:.4f}m"
+                    )
                 return success, errors["position"]
                 
             except Exception as e:
@@ -378,6 +384,16 @@ class RobotController:
         current = self._robot.get_observation()
         current_joints = self._extract_joints(current)
         ik_result = self._kinematics.solve_xyz_ik(current_joints=current_joints, xyz=[x, y, z])
+
+        if not ik_result["success"]:
+            logger.warning(
+                "IK solve failed for target [%.3f, %.3f, %.3f], best position error: %.4fm",
+                x,
+                y,
+                z,
+                ik_result["errors"]["position"],
+            )
+            return False, ik_result["errors"]
 
         action = {
             **{
