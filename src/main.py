@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 
 from .config import settings
 from .modules import RobotController, CameraManager
@@ -31,6 +32,14 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("Robot Backend Service Starting")
     logger.info("=" * 60)
+    urdf_path = Path(settings.robot_urdf).expanduser()
+    logger.info(
+        "Runtime robot config: urdf=%s (exists=%s), end_effector_frame=%s, ik_tolerance=%.6f",
+        str(urdf_path),
+        urdf_path.exists(),
+        settings.robot_end_effector_frame,
+        settings.ik_position_tolerance,
+    )
     
     # Initialize robot controller
     logger.info("Initializing robot controller...")
@@ -214,15 +223,15 @@ async def root():
             <h2>💡 Quick Examples</h2>
             <pre style="background: #f9f9f9; padding: 15px; border-radius: 5px; overflow-x: auto;">
 # Get robot status
-curl http://localhost:8000/api/robot/status
+curl /api/robot/status
 
 # Move to XYZ position
-curl -X POST http://localhost:8000/api/robot/move/xyz \\
+curl -X POST /api/robot/move/xyz \\
   -H "Content-Type: application/json" \\
   -d '{"x": 0.2, "y": 0.0, "z": 0.15}'
 
 # Get camera snapshot
-curl http://localhost:8000/api/camera/snapshot/usb -o snapshot.jpg
+curl /api/camera/snapshot/usb -o snapshot.jpg
             </pre>
         </div>
     </body>
@@ -643,6 +652,36 @@ async def camera_viewer():
                 }
             }
 
+            function getErrorDetailMessage(detail) {
+                if (!detail) {
+                    return "";
+                }
+                if (typeof detail === "string") {
+                    return detail;
+                }
+                if (typeof detail === "object" && typeof detail.message === "string") {
+                    return detail.message;
+                }
+                try {
+                    return JSON.stringify(detail);
+                } catch (error) {
+                    return String(detail);
+                }
+            }
+
+            function formatKinematicsReason(position) {
+                if (!position) {
+                    return "";
+                }
+                if (typeof position.pose_unavailable_reason === "string" && position.pose_unavailable_reason) {
+                    return position.pose_unavailable_reason;
+                }
+                if (position.kinematics_available === false) {
+                    return "Kinematics unavailable";
+                }
+                return "";
+            }
+
             function formatNumber(value, digits = 3) {
                 if (typeof value !== "number" || Number.isNaN(value)) {
                     return "-";
@@ -732,6 +771,14 @@ async def camera_viewer():
                     return;
                 }
 
+                if (!position.xyz || !position.rpy) {
+                    const reason = formatKinematicsReason(position);
+                    poseReadout.textContent = reason
+                        ? `Robot pose unavailable\nreason = ${reason}`
+                        : "Robot pose unavailable";
+                    return;
+                }
+
                 const xyz = position.xyz || [];
                 const rpy = position.rpy || [];
                 const gripper = position.joints && typeof position.joints.gripper === "number"
@@ -797,7 +844,12 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
                         jointMeta.textContent = `Live state | ${timeText}`;
                         applyRobotPose(payload.data);
                     } else if (payload.type === "status") {
-                        const statusText = payload.connected ? "Connected" : "Robot not connected";
+                        const kinematicsReason = payload.kinematics && payload.kinematics.reason
+                            ? ` | kinematics: ${payload.kinematics.reason}`
+                            : "";
+                        const statusText = payload.connected
+                            ? "Connected"
+                            : `Robot not connected${kinematicsReason}`;
                         robotMeta.textContent = statusText;
                         jointMeta.textContent = statusText;
                     } else if (payload.type === "error") {
@@ -822,11 +874,12 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
 
             async function fetchCurrentRobotPosition() {
                 const response = await fetch("/api/robot/position");
+                const result = await response.json().catch(() => ({}));
                 if (!response.ok) {
-                    const errorText = await response.text();
-                    throw new Error(errorText || `HTTP ${response.status}`);
+                    const detailMessage = getErrorDetailMessage(result.detail);
+                    throw new Error(detailMessage || `HTTP ${response.status}`);
                 }
-                return response.json();
+                return result;
             }
 
             async function syncCurrentPose() {
@@ -886,7 +939,7 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
 
                     const result = await response.json().catch(() => ({}));
                     if (!response.ok) {
-                        throw new Error(result.detail || `HTTP ${response.status}`);
+                        throw new Error(getErrorDetailMessage(result.detail) || `HTTP ${response.status}`);
                     }
 
                     const suffix = result.ik_error
@@ -942,7 +995,7 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
 
                     const result = await response.json().catch(() => ({}));
                     if (!response.ok) {
-                        throw new Error(result.detail || `HTTP ${response.status}`);
+                        throw new Error(getErrorDetailMessage(result.detail) || `HTTP ${response.status}`);
                     }
 
                     setJointCommandStatus(result.message || "关节命令已发送。", result.success ? "success" : "error");
@@ -967,7 +1020,7 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
 
                     const result = await response.json().catch(() => ({}));
                     if (!response.ok) {
-                        throw new Error(result.detail || `HTTP ${response.status}`);
+                        throw new Error(getErrorDetailMessage(result.detail) || `HTTP ${response.status}`);
                     }
 
                     setJointCommandStatus(

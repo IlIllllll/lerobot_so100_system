@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     # Robot
     robot_port: str = "/dev/ttyACM0"
     lerobot_repo_path: str = str(PROJECT_ROOT / "third_party" / "lerobot")
-    robot_urdf: str = str(Path.home() / "workspace/lerobot-so100/urdf/SO100/so100.urdf")
+    robot_urdf: str = str(
+        Path.home() / "workspace/lerobot-so100/urdf/SO100/so100.urdf"
+    )
     safe_position_file: str = str(PROJECT_ROOT / "safe_position.json")
     calibration_dir: str = str(Path.home() / ".cache/lerobot/calibration/robot_backend")
     robot_end_effector_frame: str = "jaw"

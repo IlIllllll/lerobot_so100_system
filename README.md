@@ -60,6 +60,8 @@ python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
 
 ### 3. Access API
 
+If you want to access from other devices on the same LAN, replace `localhost` with this machine's LAN IP (for example `192.168.150.54`).
+
 - **Web Interface**: http://localhost:8000
 - **Camera Viewer**: http://localhost:8000/viewer
 - **API Docs**: http://localhost:8000/docs
@@ -508,7 +510,7 @@ lsusb | grep Orbbec
 ```bash
 cd ~/workspace/robot_backend
 source ~/miniconda3/bin/activate lerobot
-python -m uvicorn src.main:app --reload --log-level debug
+python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --log-level debug
 ```
 
 ### Run tests

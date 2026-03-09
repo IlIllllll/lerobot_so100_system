@@ -46,9 +46,15 @@ async def robot_state_stream(websocket: WebSocket):
                         "message": str(e)
                     })
             else:
+                kinematics = (
+                    robot_controller.get_kinematics_status()
+                    if robot_controller
+                    else {"available": False, "reason": "Robot controller not initialized"}
+                )
                 await websocket.send_json({
                     "type": "status",
-                    "connected": False
+                    "connected": False,
+                    "kinematics": kinematics,
                 })
             
             await asyncio.sleep(0.1)  # 10Hz update rate

@@ -77,16 +77,19 @@ async def get_status():
     
     try:
         connected = robot_controller.is_connected()
+        kinematics_status = robot_controller.get_kinematics_status()
         
         if connected:
             position = robot_controller.get_position()
             return {
                 "connected": True,
+                "kinematics": kinematics_status,
                 "position": position
             }
         else:
             return {
                 "connected": False,
+                "kinematics": kinematics_status,
                 "position": None
             }
     except Exception as e:
@@ -183,6 +186,17 @@ async def move_xyz(request: XYZMoveRequest):
             ),
             "ik_error": ik_error
         }
+    except RuntimeError as e:
+        message = str(e)
+        if message.startswith("Kinematics not available"):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "KINEMATICS_UNAVAILABLE",
+                    "message": message,
+                },
+            )
+        raise HTTPException(status_code=500, detail=message)
     except Exception as e:
         logger.error(f"Error moving XYZ: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -212,6 +226,21 @@ async def move_relative(request: RelativeMoveRequest):
             ),
             "ik_error": ik_error
         }
+    except RuntimeError as e:
+        message = str(e)
+        if (
+            message.startswith("Kinematics not available")
+            or "Kinematics" in message
+            or "XYZ position" in message
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "POSE_UNAVAILABLE",
+                    "message": message,
+                },
+            )
+        raise HTTPException(status_code=500, detail=message)
     except Exception as e:
         logger.error(f"Error moving relative: {e}")
         raise HTTPException(status_code=500, detail=str(e))

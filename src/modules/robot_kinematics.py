@@ -39,6 +39,7 @@ class RobotKinematics:
         urdf_path: str,
         end_effector_frame: str = default_end_effector_frame,
         position_weight: float = 1.0,
+        position_tolerance: float = ik_position_tolerance,
         lerobot_repo_path: str | None = None,
     ):
         urdf_file = Path(urdf_path)
@@ -47,6 +48,7 @@ class RobotKinematics:
 
         self.urdf_path = urdf_file
         self.position_weight = position_weight
+        self.ik_position_tolerance = max(float(position_tolerance), 1e-6)
         self.end_effector_frame = end_effector_frame
         self._rng = np.random.default_rng()
 

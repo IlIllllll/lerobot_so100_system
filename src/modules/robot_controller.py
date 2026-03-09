@@ -60,6 +60,7 @@ class RobotController:
         self._lock = threading.Lock()
         self._robot: Optional[Any] = None
         self._kinematics: Optional[RobotKinematics] = None
+        self._kinematics_error: Optional[str] = None
         self._connected = False
         self._last_position = None
         self._safe_position = None
@@ -109,13 +110,22 @@ class RobotController:
                             urdf_path=self.urdf_path,
                             end_effector_frame=self.end_effector_frame,
                             position_weight=self.ik_position_weight,
+                            position_tolerance=self.ik_position_tolerance,
                             lerobot_repo_path=self.lerobot_repo_path,
                         )
-                        logger.info(f"Kinematics initialized with URDF: {self.urdf_path}")
+                        self._kinematics_error = None
+                        logger.info(
+                            "Kinematics initialized with URDF: %s (frame=%s, tolerance=%.6f)",
+                            self.urdf_path,
+                            self.end_effector_frame,
+                            self.ik_position_tolerance,
+                        )
                     except Exception as exc:
                         self._kinematics = None
+                        self._kinematics_error = str(exc)
                         logger.warning(f"Kinematics unavailable: {exc}")
                 else:
+                    self._kinematics_error = "URDF path not configured"
                     logger.warning("Kinematics unavailable (URDF missing)")
                 
                 self._connected = True
@@ -141,11 +151,19 @@ class RobotController:
                 finally:
                     self._robot = None
                     self._kinematics = None
+                    self._kinematics_error = None
                     self._connected = False
     
     def is_connected(self) -> bool:
         """Check if robot is connected"""
         return self._connected
+
+    def get_kinematics_status(self) -> Dict[str, Optional[str]]:
+        """Expose kinematics readiness and failure reason."""
+        return {
+            "available": self._kinematics is not None,
+            "reason": None if self._kinematics is not None else self._kinematics_error,
+        }
     
     def get_position(self) -> Dict:
         """
@@ -224,7 +242,9 @@ class RobotController:
                 raise RuntimeError("Robot not connected")
             
             if not self._kinematics:
-                raise RuntimeError("Kinematics not available")
+                raise RuntimeError(
+                    f"Kinematics not available: {self._kinematics_error or 'unknown reason'}"
+                )
             
             try:
                 success, errors = self._move_with_xyz_target(
@@ -258,7 +278,8 @@ class RobotController:
         """Move relative to the current XYZ position."""
         position = self.get_position()
         if not position["xyz"]:
-            raise RuntimeError("Cannot get current XYZ position")
+            reason = position.get("pose_unavailable_reason") or "Cannot get current XYZ position"
+            raise RuntimeError(reason)
         
         current_xyz = position["xyz"]
         target_x = current_xyz[0] + dx
@@ -359,6 +380,7 @@ class RobotController:
         joints = self._extract_joints(observation)
         xyz = None
         rpy = None
+        pose_unavailable_reason = None
 
         if self._kinematics:
             try:
@@ -367,8 +389,10 @@ class RobotController:
                 rpy = pose["rpy"]
                 logger.debug(f"FK calculated pose: xyz={xyz}, rpy={rpy}")
             except Exception as e:
+                pose_unavailable_reason = f"FK calculation failed: {e}"
                 logger.error(f"FK calculation failed: {e}", exc_info=True)
         else:
+            pose_unavailable_reason = self._kinematics_error or "Kinematics not initialized"
             logger.debug("Kinematics not available for FK calculation")
 
         result = {
@@ -379,6 +403,8 @@ class RobotController:
                 "xyz": xyz,
                 "rpy": rpy,
             } if xyz is not None else None,
+            "kinematics_available": self._kinematics is not None,
+            "pose_unavailable_reason": None if xyz is not None else pose_unavailable_reason,
             "timestamp": observation.get("timestamp", None),
         }
         self._last_position = result
