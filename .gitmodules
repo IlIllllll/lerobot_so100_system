@@ -2,3 +2,7 @@
 	path = third_party/lerobot
 	url = https://github.com/huggingface/lerobot.git
 	branch = main
+
+[submodule "third_party/SO-ARM100"]
+	path = third_party/SO-ARM100
+	url = https://github.com/TheRobotStudio/SO-ARM100.git
