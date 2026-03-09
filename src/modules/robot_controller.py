@@ -410,6 +410,38 @@ class RobotController:
         self._last_position = result
         return result
 
+    def _send_gripper_update_if_needed(
+        self, current_joints: Dict[str, float], gripper: Optional[float]
+    ) -> None:
+        """Send a hold-position action when only the gripper still needs updating."""
+        if gripper is None:
+            return
+
+        target_gripper = float(gripper)
+        current_gripper = float(current_joints["gripper"])
+        if np.isclose(current_gripper, target_gripper):
+            return
+
+        action = {
+            f"{joint}.pos": (
+                target_gripper if joint == "gripper" else float(current_joints[joint])
+            )
+            for joint in [
+                "shoulder_pan",
+                "shoulder_lift",
+                "elbow_flex",
+                "wrist_flex",
+                "wrist_roll",
+                "gripper",
+            ]
+        }
+        self._robot.send_action(action)
+        logger.info(
+            "XYZ already settled; sent gripper update from %.2f to %.2f",
+            current_gripper,
+            target_gripper,
+        )
+
     def _move_with_xyz_target(
         self,
         x: float,
@@ -433,6 +465,7 @@ class RobotController:
             remaining_norm = float(np.linalg.norm(remaining))
 
             if remaining_norm <= self.xyz_goal_tolerance:
+                self._send_gripper_update_if_needed(current_joints, gripper)
                 logger.info(
                     "XYZ move reached goal after %d segments: target=%s current=%s error=%.4fm",
                     attempt_idx - 1,
@@ -453,6 +486,7 @@ class RobotController:
                     stall_count >= self.xyz_stall_limit
                     and remaining_norm <= self.xyz_stall_tolerance
                 ):
+                    self._send_gripper_update_if_needed(current_joints, gripper)
                     logger.info(
                         "XYZ move accepted after stalled fine correction: target=%s current=%s error=%.4fm stall_count=%d",
                         np.round(target_xyz, 4).tolist(),
