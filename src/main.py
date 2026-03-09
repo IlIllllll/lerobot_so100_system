@@ -307,13 +307,13 @@ async def camera_viewer():
                 color: #d1d5db;
             }
             .layout {
-                display: grid;
-                grid-template-columns: minmax(0, 2fr) minmax(360px, 1fr);
+                display: flex;
+                flex-direction: column;
                 gap: 20px;
             }
             .video-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
                 gap: 20px;
             }
             .panel {
@@ -340,6 +340,7 @@ async def camera_viewer():
                 display: flex;
                 flex-direction: column;
                 gap: 20px;
+                min-width: 0;
             }
             .viewer-frame {
                 width: 100%;
@@ -424,12 +425,15 @@ async def camera_viewer():
                 color: #9ca3af;
                 font-size: 14px;
             }
-            @media (max-width: 1100px) {
-                .layout {
-                    grid-template-columns: 1fr;
-                }
-            }
             @media (max-width: 860px) {
+                body {
+                    padding: 16px;
+                }
+                .toolbar,
+                .panel,
+                .empty {
+                    padding: 14px;
+                }
                 .status {
                     width: 100%;
                     margin-left: 0;
