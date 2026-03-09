@@ -24,6 +24,5 @@ class RobotKinematicsTests(unittest.TestCase):
 
         self.assertEqual(recovered_rpy.shape, (3,))
 
-
 if __name__ == "__main__":
     unittest.main()

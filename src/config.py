@@ -19,11 +19,11 @@ class Settings(BaseSettings):
     robot_port: str = "/dev/ttyACM0"
     lerobot_repo_path: str = str(PROJECT_ROOT / "third_party" / "lerobot")
     robot_urdf: str = str(
-        Path.home() / "workspace/lerobot-so100/urdf/SO100/so100.urdf"
+        PROJECT_ROOT / "third_party" / "SO-ARM100" / "Simulation" / "SO101" / "so101_new_calib.urdf"
     )
     safe_position_file: str = str(PROJECT_ROOT / "safe_position.json")
     calibration_dir: str = str(Path.home() / ".cache/lerobot/calibration/robot_backend")
-    robot_end_effector_frame: str = "jaw"
+    robot_end_effector_frame: str = "gripper_frame_link"
     ik_position_weight: float = 1.0
     ik_position_tolerance: float = 0.01
     

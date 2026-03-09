@@ -15,7 +15,7 @@ logger = setup_logger("robot_kinematics", log_dir="logs")
 class RobotKinematics:
     """FK/IK utilities built around lerobot's EE control kinematics."""
 
-    default_end_effector_frame = "jaw"
+    default_end_effector_frame = "gripper_frame_link"
     ik_iteration_limit = 40
     ik_search_limit = 4
     ik_position_tolerance = 5e-4

@@ -9,13 +9,11 @@ Background service for SO100 robot control and camera streaming via REST + WebSo
   - Cartesian (XYZ) movement with lerobot EE IK
   - Relative XYZ movement
   - Safe position management
-  
 - **Camera Streaming**: Dual camera support
   - USB camera (RGB)
   - Orbbec Gemini 2 L (RGB + Depth)
   - Real-time WebSocket streaming
   - Snapshot capture
-
 - **Web API**: RESTful + WebSocket
   - Auto-generated documentation (Swagger/ReDoc)
   - CORS support
@@ -62,10 +60,10 @@ python -m uvicorn src.main:app --host 0.0.0.0 --port 8000
 
 If you want to access from other devices on the same LAN, replace `localhost` with this machine's LAN IP (for example `192.168.150.54`).
 
-- **Web Interface**: http://localhost:8000
-- **Camera Viewer**: http://localhost:8000/viewer
-- **API Docs**: http://localhost:8000/docs
-- **Health Check**: http://localhost:8000/health
+- **Web Interface**: [http://localhost:8000](http://localhost:8000)
+- **Camera Viewer**: [http://localhost:8000/viewer](http://localhost:8000/viewer)
+- **API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Health Check**: [http://localhost:8000/health](http://localhost:8000/health)
 
 ## API Examples
 
@@ -116,14 +114,15 @@ robotWs.onmessage = (event) => {
 };
 ```
 
-### pose info 
+### pose info
+
 safe pose
+
 ```
 {"joints":{"shoulder_pan":4.395604395604396,"shoulder_lift":-14.76923076923077,"elbow_flex":10.505494505494505,"wrist_flex":81.89010989010988,"wrist_roll":9.89010989010989,"gripper":37.06835799859056},"xyz":[0.007624230872754499,-0.09911760500440311,0.05003514182997636],"rpy":[1.5956365641160255,-0.5230590602711859,-1.3352264557647457]}
 ```
 
 - 向上z轴，向前y，向右x，夹爪向左可开为水平
-
 
 ### curl Examples
 
@@ -209,10 +208,10 @@ DEBUG=false
 # Robot
 LEROBOT_REPO_PATH=/home/ls/workspace/lerobot
 ROBOT_PORT=/dev/ttyACM0
-ROBOT_URDF=/home/ls/workspace/lerobot-so100/urdf/SO100/so100.urdf
+ROBOT_URDF=/home/ls/workspace/robot_backend/third_party/SO-ARM100/Simulation/SO101/so101_new_calib.urdf
 SAFE_POSITION_FILE=/home/ls/workspace/robot_backend/safe_position.json
 CALIBRATION_DIR=/home/ls/.cache/lerobot/calibration/robot_backend
-ROBOT_END_EFFECTOR_FRAME=jaw
+ROBOT_END_EFFECTOR_FRAME=gripper_frame_link
 IK_POSITION_WEIGHT=1.0
 IK_POSITION_TOLERANCE=0.01
 
@@ -395,35 +394,41 @@ If both commands succeed, the auto-start deployment is complete.
 
 ### Robot Control
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/robot/status` | Get connection status and position |
-| GET | `/api/robot/position` | Get current position (joints + XYZ + RPY) |
-| POST | `/api/robot/move/joint` | Move single joint |
-| POST | `/api/robot/move/joints` | Move multiple joints |
-| POST | `/api/robot/move/xyz` | Move to XYZ position (lerobot EE IK, no orientation control) |
-| POST | `/api/robot/move/relative` | Move relative to current XYZ position |
-| POST | `/api/robot/torque` | Enable/disable motor torque |
-| GET | `/api/robot/safe_position` | Get saved safe position |
-| POST | `/api/robot/safe_position/record` | Record current as safe |
-| POST | `/api/robot/safe_position/restore` | Move to safe position |
+
+| Method | Endpoint                           | Description                                                  |
+| ------ | ---------------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/robot/status`                | Get connection status and position                           |
+| GET    | `/api/robot/position`              | Get current position (joints + XYZ + RPY)                    |
+| POST   | `/api/robot/move/joint`            | Move single joint                                            |
+| POST   | `/api/robot/move/joints`           | Move multiple joints                                         |
+| POST   | `/api/robot/move/xyz`              | Move to XYZ position (lerobot EE IK, no orientation control) |
+| POST   | `/api/robot/move/relative`         | Move relative to current XYZ position                        |
+| POST   | `/api/robot/torque`                | Enable/disable motor torque                                  |
+| GET    | `/api/robot/safe_position`         | Get saved safe position                                      |
+| POST   | `/api/robot/safe_position/record`  | Record current as safe                                       |
+| POST   | `/api/robot/safe_position/restore` | Move to safe position                                        |
+
 
 ### Camera
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/camera/list` | List available cameras |
-| GET | `/api/camera/status` | Get camera status |
-| GET | `/api/camera/snapshot/{id}` | Get snapshot (JPEG) |
+
+| Method | Endpoint                    | Description            |
+| ------ | --------------------------- | ---------------------- |
+| GET    | `/api/camera/list`          | List available cameras |
+| GET    | `/api/camera/status`        | Get camera status      |
+| GET    | `/api/camera/snapshot/{id}` | Get snapshot (JPEG)    |
+
 
 ### WebSocket
 
-| Endpoint | Description |
-|----------|-------------|
-| `/ws/robot/state` | Stream robot state (10Hz) |
-| `/ws/camera/usb` | Stream USB camera (15Hz) |
-| `/ws/camera/orbbec_rgb` | Stream Orbbec RGB (15Hz) |
+
+| Endpoint                  | Description                |
+| ------------------------- | -------------------------- |
+| `/ws/robot/state`         | Stream robot state (10Hz)  |
+| `/ws/camera/usb`          | Stream USB camera (15Hz)   |
+| `/ws/camera/orbbec_rgb`   | Stream Orbbec RGB (15Hz)   |
 | `/ws/camera/orbbec_depth` | Stream Orbbec depth (15Hz) |
+
 
 ## Project Structure
 
