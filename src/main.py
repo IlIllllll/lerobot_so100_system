@@ -451,6 +451,8 @@ async def camera_viewer():
                     <option>Loading cameras...</option>
                 </select>
                 <button id="refresh-btn" type="button">Refresh Camera List</button>
+                <button id="torque-enable-btn" class="primary" type="button">使能</button>
+                <button id="torque-disable-btn" type="button">失能</button>
                 <div class="status" id="status">Initializing...</div>
             </div>
 
@@ -593,6 +595,8 @@ async def camera_viewer():
             const statusEl = document.getElementById("status");
             const emptyStateEl = document.getElementById("empty-state");
             const refreshBtn = document.getElementById("refresh-btn");
+            const torqueEnableBtn = document.getElementById("torque-enable-btn");
+            const torqueDisableBtn = document.getElementById("torque-disable-btn");
 
             const rgbPanel = document.getElementById("rgb-panel");
             const depthPanel = document.getElementById("depth-panel");
@@ -1037,6 +1041,38 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
                 }
             }
 
+            async function setTorque(enabled) {
+                torqueEnableBtn.disabled = true;
+                torqueDisableBtn.disabled = true;
+                setStatus(enabled ? "正在使能电机..." : "正在失能电机...");
+
+                try {
+                    const response = await fetch("/api/robot/torque", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ enabled })
+                    });
+
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        throw new Error(getErrorDetailMessage(result.detail) || `HTTP ${response.status}`);
+                    }
+
+                    const message = result.message || (enabled ? "Torque enabled" : "Torque disabled");
+                    setStatus(message);
+                    setJointCommandStatus(message, result.success ? "success" : "error");
+                } catch (error) {
+                    const message = `扭矩切换失败：${error.message}`;
+                    setStatus(message);
+                    setJointCommandStatus(message, "error");
+                } finally {
+                    torqueEnableBtn.disabled = false;
+                    torqueDisableBtn.disabled = false;
+                }
+            }
+
             function buildSources(cameras) {
                 const cameraMap = new Map(cameras.map((camera) => [camera.id, camera]));
                 const sources = [];
@@ -1211,6 +1247,8 @@ gripper       = ${formatJointDisplayValue("gripper", joints.gripper)}`;
 
             selectEl.addEventListener("change", startSelectedSource);
             refreshBtn.addEventListener("click", loadCameras);
+            torqueEnableBtn.addEventListener("click", () => setTorque(true));
+            torqueDisableBtn.addEventListener("click", () => setTorque(false));
             syncPoseBtn.addEventListener("click", syncCurrentPose);
             poseForm.addEventListener("submit", sendMovePose);
             syncJointBtn.addEventListener("click", syncCurrentJoints);
